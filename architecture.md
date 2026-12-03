@@ -164,6 +164,7 @@ Provider behavior must be bounded: authentication failures, no-match responses, 
 | `/upcitem/lookup/api` | Client to application service | JSON request containing an EAN-13 or UPC-A barcode | Server-side UPCItemDB configuration |
 | `/upcitem/view` | Client to application service | HTML collection or detail presentation for UPCItemMetadata | TBD |
 | `/inventory/api` | Client to application service | JSON inventory records with resolved metadata subtype | TBD |
+| `/diagnostics` | User to application service | Per-database accessibility, schema version, and stored record count | TBD |
 
 ### Application route convention
 
