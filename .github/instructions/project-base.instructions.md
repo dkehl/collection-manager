@@ -7,7 +7,7 @@ applyTo: "**"
 # Project Coding Base
 
 - Inspect the repository first and follow its existing structure, naming, and conventions.
-- When creating a new project, copy the generalized coding-base and TypeScript/JavaScript instruction templates into `.github/instructions/` so the project starts with an explicit local copy of the shared conventions.
+- When creating a new project, copy the generalized coding-base, TypeScript/JavaScript, and database instruction templates into `.github/instructions/` so the project starts with explicit local copies of the shared conventions.
 - Make focused changes; do not reorganize unrelated code.
 - Keep changes complete, typed where applicable, and consistent with the surrounding implementation.
 - Prefer established project abstractions and package-manager workflows over ad hoc replacements.

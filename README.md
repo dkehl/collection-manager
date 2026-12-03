@@ -2,21 +2,23 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Getting Started
 
-First, run the development server:
+Set up the local database explicitly after making database or schema changes:
+
+```bash
+npm run setup_database
+```
+
+The database setup also runs automatically before `npm run dev`, `npm run build`, and `npm run start`. The local SQLite files are stored in the ignored `databases/` directory.
+
+Start the development server with:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Database schemas and access code live in `src/lib/databases/<database-name>/`. Create the initial schema in `create.sql`; add later changes as sequential `migrations/migration_<version>.sql` files that also update the database version metadata.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 

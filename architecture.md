@@ -121,7 +121,7 @@ The flow is independent of provider success:
 
 | Store | Data held | Owner | Retention / lifecycle |
 | --- | --- | --- | --- |
-| `catalog.sqlite` | Generated metadata identities, UPCItemMetadata rows, and inventory links | Application service | Persistent local application data |
+| `databases/upcitem.sqlite` | UPC item metadata records | UPC item database access module | Local application data; ignored by Git |
 | UPCItemDB Lookup API | UPC-A/EAN-13 product metadata | UPCItemDB | Retrieved on demand; provider responses are never the only persisted record |
 | Optional TMDB API | Movie metadata | TMDB | Retrieved on demand by future configured metadata types |
 
@@ -133,6 +133,10 @@ The flow is independent of provider success:
 | UPCItemMetadata | Barcode-based product metadata for 12-digit UPC-A or 13-digit EAN-13 items | Personal collection data |
 | Inventory item | References a metadata identity and subtype through a foreign-key relationship | Personal collection data |
 | Barcode capture | Barcode value detected from a live camera stream or uploaded file | User-provided image data |
+
+### Database layout and lifecycle
+
+Database configuration and database-specific access code live under `src/lib/databases/`. The shared `config.json` currently sets `databaseType` to `sqlite` and `databaseLocation` to the project-relative `databases` directory. Each database has its own subfolder with `create.sql` and a `migrations/` directory. `create.sql` initializes the `database_metadata` version row at version `0`; sequential migration files update the schema and version together. Run `npm run setup_database` after local database code or schema changes. The command also runs before the standard `dev`, `build`, and `start` scripts.
 
 ### Initial metadata type: `upcitem`
 
@@ -201,7 +205,7 @@ Future types use the same route convention and may replace the barcode lookup ac
 | --- | --- | --- | --- |
 | Development | Local application development | TBD | Camera scanning may require an allowed browser origin |
 | Test / staging | TBD | TBD | Provider tests should use fixtures or a configurable test endpoint |
-| Production | TBD | TBD | Provider credentials and SQLite storage require deployment-specific configuration |
+| Production | TBD | TBD | Provider credentials and SQLite storage require deployment-specific configuration; the local SQLite setup is not a durable shared deployment store |
 
 ## 13. Operations and Observability
 

@@ -3,7 +3,7 @@ import {
 } from "next/navigation";
 import {
   getUPCItem,
-} from "@/lib/upcitem-database";
+} from "@/lib/databases/upcitem";
 
 type UPCItemDetailPageProps = {
   params: Promise<{

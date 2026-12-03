@@ -3,8 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "setup_database": "node scripts/setup_database.mjs",
+    "predev": "npm run setup_database",
     "dev": "next dev",
+    "prebuild": "npm run setup_database",
     "build": "next build",
+    "prestart": "npm run setup_database",
     "start": "next start",
     "lint": "eslint"
   },

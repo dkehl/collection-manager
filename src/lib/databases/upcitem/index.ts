@@ -1,5 +1,5 @@
 import {
-  mkdirSync,
+  existsSync,
 } from "node:fs";
 import {
   join,
@@ -10,6 +10,7 @@ import {
 import {
   z,
 } from "zod";
+import databaseConfig from "../config.json";
 
 export type UPCItemRecord = {
   id: number;
@@ -34,33 +35,25 @@ const UPCItemInputSchema = z.object({
   imageUrl: z.string(),
 });
 
-const DATABASE_DIRECTORY = join(process.cwd(), "databases");
-const DATABASE_PATH = join(DATABASE_DIRECTORY, "upcitem.sqlite");
+const DATABASE_PATH = join(
+  process.cwd(),
+  databaseConfig.databaseLocation,
+  "upcitem.sqlite",
+);
 
-const createUPCItemDatabase = () => {
-  mkdirSync(DATABASE_DIRECTORY, {
-    recursive: true,
-  });
+if (databaseConfig.databaseType !== "sqlite") {
+  throw new Error(
+    `Unsupported database type "${databaseConfig.databaseType}" for UPC items.`,
+  );
+}
 
-  const database = new DatabaseSync(DATABASE_PATH);
+if (!existsSync(DATABASE_PATH)) {
+  throw new Error(
+    `UPC item database does not exist. Run "npm run setup_database" before starting the application.`,
+  );
+}
 
-  database.exec(`
-    CREATE TABLE IF NOT EXISTS upc_items (
-      id INTEGER PRIMARY KEY,
-      barcode TEXT NOT NULL UNIQUE,
-      title TEXT NOT NULL DEFAULT '',
-      description TEXT NOT NULL DEFAULT '',
-      brand TEXT NOT NULL DEFAULT '',
-      category TEXT NOT NULL DEFAULT '',
-      model TEXT NOT NULL DEFAULT '',
-      image_url TEXT NOT NULL DEFAULT ''
-    )
-  `);
-
-  return database;
-};
-
-const upcItemDatabase = createUPCItemDatabase();
+const upcItemDatabase = new DatabaseSync(DATABASE_PATH);
 
 const insertUPCItem = (input: UPCItemInput) => {
   const parsedInput = UPCItemInputSchema.parse(input);
@@ -145,7 +138,7 @@ const getUPCItem = (id: number): UPCItemRecord | null => {
   `);
   const item = statement.get(id);
 
-  return item as UPCItemRecord | null;
+  return item ? item as UPCItemRecord : null;
 };
 
 export {

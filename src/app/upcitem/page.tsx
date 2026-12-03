@@ -1,6 +1,6 @@
 import {
   listUPCItems,
-} from "@/lib/upcitem-database";
+} from "@/lib/databases/upcitem";
 import {
   UPCItemTile,
 } from "@/lib/ui/upc-item-tile";

@@ -5,7 +5,7 @@ import {
   UPCItemInputSchema,
   insertUPCItem,
   listUPCItems,
-} from "@/lib/upcitem-database";
+} from "@/lib/databases/upcitem";
 
 export const POST = async (request: Request) => {
   let body: unknown;
