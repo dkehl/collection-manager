@@ -12,13 +12,21 @@ import {
   useRef,
   useState,
 } from "react";
-import { UPCItemLookup } from "./upc-item-lookup";
+import {
+  UPCItemLookup,
+  type UPCItemLookupCapabilities,
+  type UPCItemLookupHandle,
+} from "./upc-item-lookup";
 
 const UPCItemAddForm = () => {
   const [lookups, setLookups] = useState<string[]>([]);
+  const [lookupCapabilities, setLookupCapabilities] = useState<
+    Record<string, UPCItemLookupCapabilities>
+  >({});
   const [manualBarcode, setManualBarcode] = useState("");
   const [manualBarcodeError, setManualBarcodeError] = useState("");
   const lookedUpBarcodes = useRef(new Set<string>());
+  const lookupHandles = useRef(new Map<string, UPCItemLookupHandle>());
   const lookupContainer = useRef<HTMLDivElement | null>(null);
   const pendingScroll = useRef(false);
 
@@ -115,7 +123,57 @@ const UPCItemAddForm = () => {
     setLookups((currentLookups) => (
       currentLookups.filter((currentBarcode) => currentBarcode !== barcode)
     ));
+    setLookupCapabilities((currentCapabilities) => {
+      const nextCapabilities = { ...currentCapabilities };
+      delete nextCapabilities[barcode];
+
+      return nextCapabilities;
+    });
   };
+
+  const reportLookupCapabilities = useCallback((
+    barcode: string,
+    capabilities: UPCItemLookupCapabilities,
+  ) => {
+    setLookupCapabilities((currentCapabilities) => ({
+      ...currentCapabilities,
+      [barcode]: capabilities,
+    }));
+  }, []);
+
+  const addAllLookups = () => {
+    Object.entries(lookupCapabilities).forEach(([barcode, capabilities]) => {
+      if (capabilities.canAdd) {
+        lookupHandles.current.get(barcode)?.addToDatabase();
+      }
+    });
+  };
+
+  const deleteAllLookups = () => {
+    Object.entries(lookupCapabilities).forEach(([barcode, capabilities]) => {
+      if (capabilities.canDelete) {
+        lookupHandles.current.get(barcode)?.deleteFromDatabase();
+      }
+    });
+  };
+
+  const removeAllLookups = () => {
+    Object.entries(lookupCapabilities).forEach(([barcode, capabilities]) => {
+      if (capabilities.canRemove) {
+        removeLookup(barcode);
+      }
+    });
+  };
+
+  const canAddAll = Object.values(lookupCapabilities).some(
+    (capabilities) => capabilities.canAdd,
+  );
+  const canDeleteAll = Object.values(lookupCapabilities).some(
+    (capabilities) => capabilities.canDelete,
+  );
+  const canRemoveAll = Object.values(lookupCapabilities).some(
+    (capabilities) => capabilities.canRemove,
+  );
 
   return (
     <div className="upc-item-add-layout mt-6">
@@ -197,8 +255,17 @@ const UPCItemAddForm = () => {
           {lookups.length > 0 ? lookups.map((barcode) => (
             <div key={barcode} className="w-full">
               <UPCItemLookup
+                ref={(handle) => {
+                  if (handle) {
+                    lookupHandles.current.set(barcode, handle);
+                  } else {
+                    lookupHandles.current.delete(barcode);
+                  }
+                }}
                 barcode={barcode}
+                onCapabilitiesChange={reportLookupCapabilities}
                 onDelete={() => removeLookup(barcode)}
+                onRemove={() => removeLookup(barcode)}
               />
             </div>
           )) : (
@@ -206,6 +273,32 @@ const UPCItemAddForm = () => {
               Scanned or entered barcodes will appear here.
             </p>
           )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={!canAddAll}
+            onClick={addAllLookups}
+            className="rounded bg-green-700 px-4 py-2 text-white disabled:opacity-50"
+          >
+            Add all
+          </button>
+          <button
+            type="button"
+            disabled={!canDeleteAll}
+            onClick={deleteAllLookups}
+            className="rounded bg-red-700 px-4 py-2 text-white disabled:opacity-50"
+          >
+            Delete all
+          </button>
+          <button
+            type="button"
+            disabled={!canRemoveAll}
+            onClick={removeAllLookups}
+            className="rounded border border-zinc-400 px-4 py-2 disabled:opacity-50"
+          >
+            Remove all
+          </button>
         </div>
       </section>
     </div>

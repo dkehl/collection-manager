@@ -1,7 +1,10 @@
 "use client";
 
 import {
+  forwardRef,
+  useCallback,
   useEffect,
+  useImperativeHandle,
   useState,
 } from "react";
 import { ImageUrlField } from "@/lib/ui/image-url-field";
@@ -23,9 +26,25 @@ type StoredUPCItem = UPCItemRecord & {
 
 type LookupStatus = "pending" | "success" | "failure" | "in_database";
 
+type UPCItemLookupCapabilities = {
+  canAdd: boolean;
+  canDelete: boolean;
+  canRemove: boolean;
+};
+
+type UPCItemLookupHandle = {
+  addToDatabase: () => void;
+  deleteFromDatabase: () => void;
+};
+
 type UPCItemLookupProps = {
   barcode: string;
+  onCapabilitiesChange: (
+    barcode: string,
+    capabilities: UPCItemLookupCapabilities,
+  ) => void;
   onDelete: () => void;
+  onRemove: () => void;
 };
 
 const createEmptyRecord = (barcode: string): UPCItemRecord => ({
@@ -38,10 +57,12 @@ const createEmptyRecord = (barcode: string): UPCItemRecord => ({
   imageUrl: "",
 });
 
-const UPCItemLookup = ({
+const UPCItemLookup = forwardRef<UPCItemLookupHandle, UPCItemLookupProps>(({
   barcode,
+  onCapabilitiesChange,
   onDelete,
-}: UPCItemLookupProps) => {
+  onRemove,
+}, ref) => {
   const [record, setRecord] = useState(() => createEmptyRecord(barcode));
   const [lookupStatus, setLookupStatus] = useState<LookupStatus>("pending");
   const [databaseCheckComplete, setDatabaseCheckComplete] = useState(false);
@@ -50,11 +71,23 @@ const UPCItemLookup = ({
   const [isSaving, setIsSaving] = useState(false);
   const [savedItemId, setSavedItemId] = useState<number | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const canAdd = databaseCheckComplete
+    && (lookupStatus === "success" || lookupStatus === "failure")
+    && savedItemId === null
+    && record.title.trim().length > 0
+    && !isSaving;
+  const canOfferSave = databaseCheckComplete
+    && lookupStatus !== "pending"
+    && savedItemId === null;
+  const canDelete = savedItemId !== null && !isDeleting;
+  const canRemove = !isSaving && !isDeleting;
 
   useEffect(() => {
     const controller = new AbortController();
 
     const lookupBarcode = async () => {
+      let databaseChecked = false;
+
       try {
         const databaseResponse = await fetch(
           `/upcitem/api?barcode=${encodeURIComponent(barcode)}`,
@@ -89,6 +122,7 @@ const UPCItemLookup = ({
         }
 
         setDatabaseCheckComplete(true);
+        databaseChecked = true;
 
         const response = await fetch("/upcitem/lookup/api", {
           method: "POST",
@@ -104,13 +138,18 @@ const UPCItemLookup = ({
         };
 
         if (!response.ok) {
-          setLookupError(payload.message ?? "UPCItemDB lookup failed.");
+          const message = payload.message ?? "UPCItemDB lookup failed.";
+          setLookupError(
+            `${message} You can enter item details manually.`,
+          );
           setLookupStatus("failure");
           return;
         }
 
         if (!payload.record) {
-          setLookupError("The lookup response did not include an item.");
+          setLookupError(
+            "The lookup response did not include an item. You can enter item details manually.",
+          );
           setLookupStatus("failure");
           return;
         }
@@ -122,11 +161,13 @@ const UPCItemLookup = ({
           return;
         }
 
-        setLookupError(
-          error instanceof Error
-            ? error.message
-            : "UPC item lookup could not be completed.",
-        );
+        const detail = error instanceof Error
+          ? error.message
+          : "UPC item lookup could not be completed.";
+        const manualEntryMessage = databaseChecked
+          ? "You can enter item details manually."
+          : "You can enter details manually, but saving is unavailable until the database can be checked.";
+        setLookupError(`${detail} ${manualEntryMessage}`);
         setLookupStatus("failure");
       }
     };
@@ -142,14 +183,15 @@ const UPCItemLookup = ({
     field: Exclude<keyof UPCItemRecord, "barcode">,
     value: string,
   ) => {
+    setActionError("");
     setRecord((currentRecord) => ({
       ...currentRecord,
       [field]: value,
     }));
   };
 
-  const saveItem = async () => {
-    if (!databaseCheckComplete || savedItemId !== null) {
+  const saveItem = useCallback(async () => {
+    if (!canAdd) {
       return;
     }
 
@@ -180,6 +222,7 @@ const UPCItemLookup = ({
 
       setSavedItemId(payload.id);
       setLookupStatus("in_database");
+      setLookupError("");
     } catch (error) {
       setActionError(
         error instanceof Error
@@ -189,10 +232,10 @@ const UPCItemLookup = ({
     } finally {
       setIsSaving(false);
     }
-  };
+  }, [canAdd, record]);
 
-  const deleteItem = async () => {
-    if (savedItemId === null) {
+  const deleteItem = useCallback(async () => {
+    if (!canDelete || savedItemId === null) {
       return;
     }
 
@@ -226,7 +269,20 @@ const UPCItemLookup = ({
     } finally {
       setIsDeleting(false);
     }
-  };
+  }, [canDelete, onDelete, savedItemId]);
+
+  useEffect(() => {
+    onCapabilitiesChange(barcode, { canAdd, canDelete, canRemove });
+  }, [barcode, canAdd, canDelete, canRemove, onCapabilitiesChange]);
+
+  useImperativeHandle(ref, () => ({
+    addToDatabase: () => {
+      void saveItem();
+    },
+    deleteFromDatabase: () => {
+      void deleteItem();
+    },
+  }), [deleteItem, saveItem]);
 
   const statusLabel = {
     pending: "Looking up",
@@ -242,35 +298,45 @@ const UPCItemLookup = ({
           <header className="flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-0">
               <p className="text-sm text-zinc-600">Barcode: {barcode}</p>
-              <h2 className="truncate font-medium">
-                {record.title || "Untitled item"}
-              </h2>
+              {lookupStatus !== "failure" && (
+                <h2 className="truncate font-medium">
+                  {record.title || "Untitled item"}
+                </h2>
+              )}
               <p role="status" className="text-sm">
                 Lookup status: {statusLabel}
               </p>
             </div>
-            {lookupStatus !== "pending" && savedItemId !== null && (
-              <button
-                type="button"
-                disabled={isDeleting}
-                onClick={() => void deleteItem()}
-                className="rounded bg-red-700 px-4 py-2 text-white disabled:opacity-50"
-              >
-                {isDeleting ? "Deleting..." : "Delete item"}
-              </button>
-            )}
-            {lookupStatus !== "pending"
-              && savedItemId === null
-              && databaseCheckComplete && (
+            <div className="flex flex-wrap gap-2">
+              {lookupStatus !== "pending" && savedItemId !== null && (
                 <button
                   type="button"
-                  disabled={isSaving}
-                  onClick={() => void saveItem()}
-                  className="rounded bg-green-700 px-4 py-2 text-white disabled:opacity-50"
+                  disabled={isDeleting}
+                  onClick={() => void deleteItem()}
+                  className="rounded bg-red-700 px-4 py-2 text-white disabled:opacity-50"
                 >
-                  {isSaving ? "Saving..." : "Save item"}
+                  {isDeleting ? "Deleting..." : "Delete item"}
                 </button>
               )}
+              {canOfferSave && (
+                  <button
+                    type="button"
+                    disabled={isSaving || record.title.trim().length === 0}
+                    onClick={() => void saveItem()}
+                    className="rounded bg-green-700 px-4 py-2 text-white disabled:opacity-50"
+                  >
+                    {isSaving ? "Saving..." : "Save item"}
+                  </button>
+                )}
+              <button
+                type="button"
+                disabled={!canRemove}
+                onClick={onRemove}
+                className="rounded border border-zinc-400 px-4 py-2 disabled:opacity-50"
+              >
+                Remove lookup
+              </button>
+            </div>
           </header>
 
           {lookupError && (
@@ -294,10 +360,11 @@ const UPCItemLookup = ({
           </summary>
           <section className="grid gap-4 pt-4 sm:grid-cols-2">
             <label className="block">
-              <span className="mb-1 block font-medium">Title</span>
+              <span className="mb-1 block font-medium">Title (required)</span>
               <input
                 type="text"
                 value={record.title}
+                required
                 disabled={savedItemId !== null}
                 onChange={(event) => handleRecordChange(
                   "title",
@@ -374,8 +441,19 @@ const UPCItemLookup = ({
           {actionError}
         </p>
       )}
+      {canOfferSave && record.title.trim().length === 0 && (
+        <p role="alert" className="rounded border border-red-300 px-3 py-2">
+          A title is required before this item can be added.
+        </p>
+      )}
     </article>
   );
-};
+});
+
+UPCItemLookup.displayName = "UPCItemLookup";
 
 export { UPCItemLookup };
+export type {
+  UPCItemLookupCapabilities,
+  UPCItemLookupHandle,
+};
