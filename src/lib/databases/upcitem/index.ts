@@ -139,8 +139,18 @@ const getUPCItem = async (id: number): Promise<UPCItemRecord | null> => {
   return item ? mapUPCItem(item) : null;
 };
 
+const deleteUPCItem = async (id: number): Promise<boolean> => {
+  const result = await upcItemClient.execute({
+    sql: "DELETE FROM upc_items WHERE id = ?",
+    args: [id],
+  });
+
+  return result.rowsAffected > 0;
+};
+
 export {
   UPCItemInputSchema,
+  deleteUPCItem,
   getUPCItem,
   insertUPCItem,
   listUPCItems,

@@ -5,11 +5,13 @@ import { useState } from "react";
 type ImageUrlFieldProps = {
   imageUrl: string;
   onImageUrlChange: (imageUrl: string) => void;
+  disabled?: boolean;
 };
 
 const ImageUrlField = ({
   imageUrl,
   onImageUrlChange,
+  disabled = false,
 }: ImageUrlFieldProps) => {
   const [failedImageUrl, setFailedImageUrl] = useState("");
 
@@ -20,6 +22,7 @@ const ImageUrlField = ({
         <input
           type="url"
           value={imageUrl}
+          disabled={disabled}
           onChange={(event) => onImageUrlChange(event.target.value)}
           className="w-full rounded border px-3 py-2"
         />
