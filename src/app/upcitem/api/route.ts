@@ -2,6 +2,7 @@ import {
   NextResponse,
 } from "next/server";
 import {
+  getUPCItemByBarcode,
   UPCItemInputSchema,
   insertUPCItem,
   listUPCItems,
@@ -56,7 +57,36 @@ export const POST = async (request: Request) => {
   );
 };
 
-export const GET = async () => {
+export const GET = async (request: Request) => {
+  const barcode = new URL(request.url).searchParams.get("barcode");
+
+  if (barcode !== null) {
+    const normalizedBarcode = barcode.trim();
+
+    if (!/^\d{12}$|^\d{13}$/.test(normalizedBarcode)) {
+      return NextResponse.json(
+        { message: "Enter a valid 12-digit UPC-A or 13-digit EAN-13 barcode." },
+        { status: 400 },
+      );
+    }
+
+    try {
+      return NextResponse.json({
+        item: await getUPCItemByBarcode(normalizedBarcode),
+      });
+    } catch (error) {
+      return NextResponse.json(
+        {
+          message: "UPC item database lookup failed.",
+          detail: error instanceof Error
+            ? error.message
+            : "Unknown database error.",
+        },
+        { status: 500 },
+      );
+    }
+  }
+
   return NextResponse.json({
     items: await listUPCItems(),
   });

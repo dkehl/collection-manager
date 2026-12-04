@@ -6,6 +6,8 @@ import {
   Html5QrcodeScanType,
 } from "html5-qrcode";
 import {
+  type FormEvent,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -14,7 +16,43 @@ import { UPCItemLookup } from "./upc-item-lookup";
 
 const UPCItemAddForm = () => {
   const [lookups, setLookups] = useState<string[]>([]);
+  const [manualBarcode, setManualBarcode] = useState("");
+  const [manualBarcodeError, setManualBarcodeError] = useState("");
   const lookedUpBarcodes = useRef(new Set<string>());
+  const lookupContainer = useRef<HTMLElement | null>(null);
+  const pendingScroll = useRef(false);
+
+  const initiateLookup = useCallback((value: string) => {
+    const barcode = value.trim();
+
+    if (!barcode || lookedUpBarcodes.current.has(barcode)) {
+      return false;
+    }
+
+    lookedUpBarcodes.current.add(barcode);
+    pendingScroll.current = true;
+    setLookups((currentLookups) => [...currentLookups, barcode]);
+
+    return true;
+  }, []);
+
+  useEffect(() => {
+    if (!pendingScroll.current) {
+      return;
+    }
+
+    pendingScroll.current = false;
+    const container = lookupContainer.current;
+
+    if (!container) {
+      return;
+    }
+
+    container.scrollTo({
+      top: container.scrollHeight,
+      behavior: "smooth",
+    });
+  }, [lookups]);
 
   useEffect(() => {
     const scanner = new Html5QrcodeScanner(
@@ -39,14 +77,7 @@ const UPCItemAddForm = () => {
 
     scanner.render(
       (decodedBarcode) => {
-        const barcode = decodedBarcode.trim();
-
-        if (!barcode || lookedUpBarcodes.current.has(barcode)) {
-          return;
-        }
-
-        lookedUpBarcodes.current.add(barcode);
-        setLookups((currentLookups) => [...currentLookups, barcode]);
+        initiateLookup(decodedBarcode);
       },
       () => undefined,
     );
@@ -54,7 +85,30 @@ const UPCItemAddForm = () => {
     return () => {
       void scanner.clear();
     };
-  }, []);
+  }, [initiateLookup]);
+
+  const handleManualLookup = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    const barcode = manualBarcode.trim();
+
+    if (!/^\d{12}$|^\d{13}$/.test(barcode)) {
+      setManualBarcodeError(
+        "Enter a valid 12-digit UPC-A or 13-digit EAN-13 barcode.",
+      );
+      return;
+    }
+
+    if (!initiateLookup(barcode)) {
+      setManualBarcodeError(
+        "This barcode is already being looked up or has already been looked up.",
+      );
+      return;
+    }
+
+    setManualBarcode("");
+    setManualBarcodeError("");
+  };
 
   const removeLookup = (barcode: string) => {
     lookedUpBarcodes.current.delete(barcode);
@@ -71,17 +125,68 @@ const UPCItemAddForm = () => {
           id="barcode-reader"
           className="min-h-48 max-w-xl rounded border border-zinc-300"
         />
+        <form
+          onSubmit={handleManualLookup}
+          className="max-w-xl space-y-2"
+        >
+          <label htmlFor="manual-barcode" className="block font-medium">
+            Enter barcode manually
+          </label>
+          <p className="text-sm text-zinc-600">
+            Enter a 12-digit UPC-A or 13-digit EAN-13 barcode.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <input
+              id="manual-barcode"
+              type="text"
+              inputMode="numeric"
+              maxLength={13}
+              value={manualBarcode}
+              aria-invalid={Boolean(manualBarcodeError)}
+              aria-describedby={manualBarcodeError
+                ? "manual-barcode-error"
+                : undefined}
+              onChange={(event) => {
+                setManualBarcode(event.target.value);
+                setManualBarcodeError("");
+              }}
+              className="min-w-0 flex-1 rounded border px-3 py-2"
+            />
+            <button
+              type="submit"
+              className="rounded bg-blue-700 px-4 py-2 text-white"
+            >
+              Look up manually
+            </button>
+          </div>
+          {manualBarcodeError && (
+            <p
+              id="manual-barcode-error"
+              role="alert"
+              className="text-sm text-red-700"
+            >
+              {manualBarcodeError}
+            </p>
+          )}
+        </form>
       </section>
 
-      <section className="space-y-4" aria-live="polite">
-        {lookups.map((barcode) => (
-          <UPCItemLookup
-            key={barcode}
-            barcode={barcode}
-            onDelete={() => removeLookup(barcode)}
-          />
-        ))}
-      </section>
+      {lookups.length > 0 && (
+        <section
+          ref={lookupContainer}
+          aria-label="Barcode lookup cards"
+          className="max-h-[60vh] space-y-4 overflow-y-auto overscroll-contain rounded border border-zinc-200 p-3"
+        >
+          {lookups.map((barcode) => (
+            <div key={barcode}>
+              <UPCItemLookup
+                barcode={barcode}
+                onDelete={() => removeLookup(barcode)}
+              />
+            </div>
+          ))}
+        </section>
+      )}
     </div>
   );
 };

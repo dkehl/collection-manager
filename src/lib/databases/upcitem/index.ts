@@ -139,6 +139,30 @@ const getUPCItem = async (id: number): Promise<UPCItemRecord | null> => {
   return item ? mapUPCItem(item) : null;
 };
 
+const getUPCItemByBarcode = async (
+  barcode: string,
+): Promise<UPCItemRecord | null> => {
+  const result = await upcItemClient.execute({
+    sql: `
+      SELECT
+        id,
+        barcode,
+        title,
+        description,
+        brand,
+        category,
+        model,
+        image_url AS imageUrl
+      FROM upc_items
+      WHERE barcode = ?
+    `,
+    args: [barcode],
+  });
+  const item = result.rows[0];
+
+  return item ? mapUPCItem(item) : null;
+};
+
 const deleteUPCItem = async (id: number): Promise<boolean> => {
   const result = await upcItemClient.execute({
     sql: "DELETE FROM upc_items WHERE id = ?",
@@ -152,6 +176,7 @@ export {
   UPCItemInputSchema,
   deleteUPCItem,
   getUPCItem,
+  getUPCItemByBarcode,
   insertUPCItem,
   listUPCItems,
 };

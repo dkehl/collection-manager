@@ -5,6 +5,7 @@ import {
   useState,
 } from "react";
 import { ImageUrlField } from "@/lib/ui/image-url-field";
+import { ImageUrlPreview } from "@/lib/ui/image-url-preview";
 
 type UPCItemRecord = {
   barcode: string;
@@ -15,6 +16,12 @@ type UPCItemRecord = {
   model: string;
   imageUrl: string;
 };
+
+type StoredUPCItem = UPCItemRecord & {
+  id: number;
+};
+
+type LookupStatus = "pending" | "success" | "failure" | "in_database";
 
 type UPCItemLookupProps = {
   barcode: string;
@@ -36,9 +43,8 @@ const UPCItemLookup = ({
   onDelete,
 }: UPCItemLookupProps) => {
   const [record, setRecord] = useState(() => createEmptyRecord(barcode));
-  const [lookupStatus, setLookupStatus] = useState<
-    "pending" | "success" | "failure"
-  >("pending");
+  const [lookupStatus, setLookupStatus] = useState<LookupStatus>("pending");
+  const [databaseCheckComplete, setDatabaseCheckComplete] = useState(false);
   const [lookupError, setLookupError] = useState("");
   const [actionError, setActionError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
@@ -50,6 +56,40 @@ const UPCItemLookup = ({
 
     const lookupBarcode = async () => {
       try {
+        const databaseResponse = await fetch(
+          `/upcitem/api?barcode=${encodeURIComponent(barcode)}`,
+          { signal: controller.signal },
+        );
+        const databasePayload = await databaseResponse.json() as {
+          item?: StoredUPCItem | null;
+          message?: string;
+          detail?: string;
+        };
+
+        if (!databaseResponse.ok) {
+          const message = databasePayload.message
+            ?? "The database lookup failed.";
+          throw new Error(
+            databasePayload.detail
+              ? `${message} Detail: ${databasePayload.detail}`
+              : message,
+          );
+        }
+
+        if (!("item" in databasePayload)) {
+          throw new Error("The database lookup response did not include an item.");
+        }
+
+        if (databasePayload.item) {
+          const { id, ...storedRecord } = databasePayload.item;
+          setRecord(storedRecord);
+          setSavedItemId(id);
+          setLookupStatus("in_database");
+          return;
+        }
+
+        setDatabaseCheckComplete(true);
+
         const response = await fetch("/upcitem/lookup/api", {
           method: "POST",
           headers: {
@@ -85,7 +125,7 @@ const UPCItemLookup = ({
         setLookupError(
           error instanceof Error
             ? error.message
-            : "UPCItemDB lookup could not be reached.",
+            : "UPC item lookup could not be completed.",
         );
         setLookupStatus("failure");
       }
@@ -109,6 +149,10 @@ const UPCItemLookup = ({
   };
 
   const saveItem = async () => {
+    if (!databaseCheckComplete || savedItemId !== null) {
+      return;
+    }
+
     setIsSaving(true);
     setActionError("");
 
@@ -135,6 +179,7 @@ const UPCItemLookup = ({
       }
 
       setSavedItemId(payload.id);
+      setLookupStatus("in_database");
     } catch (error) {
       setActionError(
         error instanceof Error
@@ -183,108 +228,152 @@ const UPCItemLookup = ({
     }
   };
 
+  const statusLabel = {
+    pending: "Looking up",
+    success: "Lookup complete",
+    failure: "Lookup failed",
+    in_database: "In database",
+  }[lookupStatus];
+
   return (
     <article className="space-y-4 rounded border border-zinc-300 p-4">
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-medium">Barcode: {barcode}</h2>
-        <p role="status" className="text-sm">
-          {lookupStatus === "pending" && "Lookup pending"}
-          {lookupStatus === "success" && "Lookup successful"}
-          {lookupStatus === "failure" && "Lookup failed"}
-          {savedItemId !== null && " · Saved"}
-        </p>
-      </header>
-
-      {lookupError && (
-        <p role="alert" className="rounded border border-red-300 px-3 py-2">
-          Lookup error: {lookupError}
-        </p>
-      )}
-
-      <section className="grid gap-4 sm:grid-cols-2">
-        <label className="block">
-          <span className="mb-1 block font-medium">Title</span>
-          <input
-            type="text"
-            value={record.title}
-            disabled={lookupStatus === "pending" || savedItemId !== null}
-            onChange={(event) => handleRecordChange("title", event.target.value)}
-            className="w-full rounded border px-3 py-2"
-          />
-        </label>
-        <label className="block">
-          <span className="mb-1 block font-medium">Brand</span>
-          <input
-            type="text"
-            value={record.brand}
-            disabled={lookupStatus === "pending" || savedItemId !== null}
-            onChange={(event) => handleRecordChange("brand", event.target.value)}
-            className="w-full rounded border px-3 py-2"
-          />
-        </label>
-        <label className="block">
-          <span className="mb-1 block font-medium">Category</span>
-          <input
-            type="text"
-            value={record.category}
-            disabled={lookupStatus === "pending" || savedItemId !== null}
-            onChange={(event) => handleRecordChange("category", event.target.value)}
-            className="w-full rounded border px-3 py-2"
-          />
-        </label>
-        <label className="block">
-          <span className="mb-1 block font-medium">Model</span>
-          <input
-            type="text"
-            value={record.model}
-            disabled={lookupStatus === "pending" || savedItemId !== null}
-            onChange={(event) => handleRecordChange("model", event.target.value)}
-            className="w-full rounded border px-3 py-2"
-          />
-        </label>
-        <label className="block sm:col-span-2">
-          <span className="mb-1 block font-medium">Description</span>
-          <textarea
-            value={record.description}
-            disabled={lookupStatus === "pending" || savedItemId !== null}
-            onChange={(event) => handleRecordChange(
-              "description",
-              event.target.value,
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
+        <div className="min-w-0 space-y-4">
+          <header className="flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-sm text-zinc-600">Barcode: {barcode}</p>
+              <h2 className="truncate font-medium">
+                {record.title || "Untitled item"}
+              </h2>
+              <p role="status" className="text-sm">
+                Lookup status: {statusLabel}
+              </p>
+            </div>
+            {lookupStatus !== "pending" && savedItemId !== null && (
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => void deleteItem()}
+                className="rounded bg-red-700 px-4 py-2 text-white disabled:opacity-50"
+              >
+                {isDeleting ? "Deleting..." : "Delete item"}
+              </button>
             )}
-            className="min-h-24 w-full rounded border px-3 py-2"
-          />
-        </label>
-        <ImageUrlField
+            {lookupStatus !== "pending"
+              && savedItemId === null
+              && databaseCheckComplete && (
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={() => void saveItem()}
+                  className="rounded bg-green-700 px-4 py-2 text-white disabled:opacity-50"
+                >
+                  {isSaving ? "Saving..." : "Save item"}
+                </button>
+              )}
+          </header>
+
+          {lookupError && (
+            <p role="alert" className="rounded border border-red-300 px-3 py-2">
+              Lookup error: {lookupError}
+            </p>
+          )}
+        </div>
+        <ImageUrlPreview
           imageUrl={record.imageUrl}
-          disabled={lookupStatus === "pending" || savedItemId !== null}
-          onImageUrlChange={(imageUrl) => handleRecordChange("imageUrl", imageUrl)}
+          alt={`Image preview for ${record.title || barcode}`}
+          showPlaceholder
+          className="w-full max-w-48 justify-self-end"
         />
-      </section>
+      </div>
+
+      {lookupStatus !== "pending" && (
+        <details className="rounded border border-zinc-200 px-3 py-2">
+          <summary className="cursor-pointer font-medium">
+            Review or edit item details
+          </summary>
+          <section className="grid gap-4 pt-4 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1 block font-medium">Title</span>
+              <input
+                type="text"
+                value={record.title}
+                disabled={savedItemId !== null}
+                onChange={(event) => handleRecordChange(
+                  "title",
+                  event.target.value,
+                )}
+                className="w-full rounded border px-3 py-2"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block font-medium">Brand</span>
+              <input
+                type="text"
+                value={record.brand}
+                disabled={savedItemId !== null}
+                onChange={(event) => handleRecordChange(
+                  "brand",
+                  event.target.value,
+                )}
+                className="w-full rounded border px-3 py-2"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block font-medium">Category</span>
+              <input
+                type="text"
+                value={record.category}
+                disabled={savedItemId !== null}
+                onChange={(event) => handleRecordChange(
+                  "category",
+                  event.target.value,
+                )}
+                className="w-full rounded border px-3 py-2"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block font-medium">Model</span>
+              <input
+                type="text"
+                value={record.model}
+                disabled={savedItemId !== null}
+                onChange={(event) => handleRecordChange(
+                  "model",
+                  event.target.value,
+                )}
+                className="w-full rounded border px-3 py-2"
+              />
+            </label>
+            <label className="block sm:col-span-2">
+              <span className="mb-1 block font-medium">Description</span>
+              <textarea
+                value={record.description}
+                disabled={savedItemId !== null}
+                onChange={(event) => handleRecordChange(
+                  "description",
+                  event.target.value,
+                )}
+                className="min-h-24 w-full rounded border px-3 py-2"
+              />
+            </label>
+            <ImageUrlField
+              imageUrl={record.imageUrl}
+              disabled={savedItemId !== null}
+              onImageUrlChange={(imageUrl) => handleRecordChange(
+                "imageUrl",
+                imageUrl,
+              )}
+            />
+          </section>
+        </details>
+      )}
 
       {actionError && (
         <p role="alert" className="rounded border border-red-300 px-3 py-2">
           {actionError}
         </p>
       )}
-
-      <div className="flex flex-wrap gap-3">
-        <button
-          type="button"
-          disabled={lookupStatus === "pending" || isSaving || savedItemId !== null}
-          onClick={() => void saveItem()}
-          className="rounded bg-green-700 px-4 py-2 text-white disabled:opacity-50"
-        >
-          {isSaving ? "Saving..." : savedItemId !== null ? "Saved" : "Save item"}
-        </button>
-        <button
-          type="button"
-          disabled={savedItemId === null || isDeleting}
-          onClick={() => void deleteItem()}
-          className="rounded bg-red-700 px-4 py-2 text-white disabled:opacity-50"
-        >
-          {isDeleting ? "Deleting..." : "Delete item"}
-        </button>
-      </div>
     </article>
   );
 };

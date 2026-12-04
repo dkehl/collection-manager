@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { ImageUrlPreview } from "./image-url-preview";
 
 type ImageUrlFieldProps = {
   imageUrl: string;
@@ -13,8 +13,6 @@ const ImageUrlField = ({
   onImageUrlChange,
   disabled = false,
 }: ImageUrlFieldProps) => {
-  const [failedImageUrl, setFailedImageUrl] = useState("");
-
   return (
     <div className="space-y-3 sm:col-span-2">
       <label className="block">
@@ -27,24 +25,10 @@ const ImageUrlField = ({
           className="w-full rounded border px-3 py-2"
         />
       </label>
-      {imageUrl && failedImageUrl !== imageUrl ? (
-        <div className="overflow-hidden rounded border border-zinc-300 bg-zinc-50">
-          {/* External provider image hosts are dynamic, so Next.js remote image configuration is not assumed. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={imageUrl}
-            alt="Preview"
-            className="max-h-80 w-full object-contain"
-            onError={() => setFailedImageUrl(imageUrl)}
-          />
-        </div>
-      ) : (
-        imageUrl && (
-          <p className="text-sm text-zinc-600">
-            Image preview unavailable.
-          </p>
-        )
-      )}
+      <ImageUrlPreview
+        imageUrl={imageUrl}
+        className="max-h-80 w-full"
+      />
     </div>
   );
 };
