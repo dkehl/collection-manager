@@ -35,7 +35,7 @@ export const POST = async (request: Request) => {
     );
   }
 
-  const result = insertUPCItem(parsedInput.data);
+  const result = await insertUPCItem(parsedInput.data);
 
   if (!result.ok) {
     return NextResponse.json(
@@ -56,8 +56,8 @@ export const POST = async (request: Request) => {
   );
 };
 
-export const GET = () => {
+export const GET = async () => {
   return NextResponse.json({
-    items: listUPCItems(),
+    items: await listUPCItems(),
   });
 };

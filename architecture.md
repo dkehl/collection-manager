@@ -136,7 +136,7 @@ The flow is independent of provider success:
 
 ### Database layout and lifecycle
 
-Database configuration and database-specific access code live under `src/lib/databases/`. The shared `config.json` currently sets `databaseType` to `sqlite` and `databaseLocation` to the project-relative `databases` directory. Each database has its own subfolder with `create.sql` and a `migrations/` directory. `create.sql` initializes the `database_metadata` version row at version `0`; sequential migration files update the schema and version together. Run `npm run setup_database` after local database code or schema changes. The command also runs before the standard `dev`, `build`, and `start` scripts.
+Database configuration and database-specific access code live under `src/lib/databases/`. Clients use `@libsql/client` and database-specific environment variables named `<DATABASE_NAME>_DATABASE_URL` and, when needed, `<DATABASE_NAME>_DATABASE_AUTH_TOKEN`; provider-standard `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` are supported as fallbacks. There is no shared database type or location config file. The UPC item client uses `UPCITEM_DATABASE_URL` and `UPCITEM_DATABASE_AUTH_TOKEN` locally, and falls back to the Vercel-provided Turso variables when present. Local development uses a `file:` URL pointing into the ignored `databases/` folder; remote libSQL URLs and credentials are supplied through deployment environment variables. Each database has its own subfolder with `create.sql` and a `migrations/` directory. `create.sql` initializes the `database_metadata` version row at version `0`; sequential migration files update the schema and version together. Run `npm run setup_database` after local database code or schema changes. The command also runs before the standard `dev`, `build`, and `start` scripts.
 
 ### Initial metadata type: `upcitem`
 
@@ -206,7 +206,7 @@ Future types use the same route convention and may replace the barcode lookup ac
 | --- | --- | --- | --- |
 | Development | Local application development | TBD | Camera scanning may require an allowed browser origin |
 | Test / staging | TBD | TBD | Provider tests should use fixtures or a configurable test endpoint |
-| Production | TBD | TBD | Provider credentials and SQLite storage require deployment-specific configuration; the local SQLite setup is not a durable shared deployment store |
+| Production | TBD | TBD | Set `UPCITEM_DATABASE_URL` and, for authenticated remote databases, `UPCITEM_DATABASE_AUTH_TOKEN`; local SQLite files are not durable shared deployment storage |
 
 ## 13. Operations and Observability
 

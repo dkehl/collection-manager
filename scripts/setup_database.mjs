@@ -3,18 +3,21 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
-  rmSync,
 } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import {
+  createClient,
+} from "@libsql/client";
+import nextEnv from "@next/env";
 import {
   dirname,
-  isAbsolute,
   join,
   relative,
   resolve,
   sep,
 } from "node:path";
-import { fileURLToPath } from "node:url";
+import {
+  fileURLToPath,
+} from "node:url";
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DATABASE_DEFINITIONS_DIRECTORY = join(
@@ -23,15 +26,44 @@ const DATABASE_DEFINITIONS_DIRECTORY = join(
   "lib",
   "databases",
 );
-const DATABASE_CONFIG_PATH = join(
-  DATABASE_DEFINITIONS_DIRECTORY,
-  "config.json",
-);
-const DATABASE_CONFIG = JSON.parse(
-  readFileSync(DATABASE_CONFIG_PATH, "utf8"),
-);
-const DATABASE_TYPE = DATABASE_CONFIG.databaseType;
-const DATABASE_LOCATION = DATABASE_CONFIG.databaseLocation;
+const { loadEnvConfig } = nextEnv;
+
+loadEnvConfig(PROJECT_ROOT, true);
+
+const getDatabaseEnvironment = (databaseName) => {
+  const prefix = databaseName.replace(/[^A-Z0-9]/gi, "_").toUpperCase();
+  const urlVariable = `${prefix}_DATABASE_URL`;
+  const authTokenVariable = `${prefix}_DATABASE_AUTH_TOKEN`;
+  const url = process.env[urlVariable]?.trim()
+    || process.env.TURSO_DATABASE_URL?.trim();
+
+  if (!url) {
+    throw new Error(
+      `Missing required environment variable ${urlVariable} or TURSO_DATABASE_URL.`,
+    );
+  }
+
+  return {
+    url,
+    authToken: process.env[authTokenVariable]?.trim()
+      || process.env.TURSO_AUTH_TOKEN?.trim()
+      || undefined,
+  };
+};
+
+const getLocalDatabasePath = (databaseUrl) => {
+  if (!databaseUrl.startsWith("file:")) {
+    return null;
+  }
+
+  const filePath = databaseUrl.slice("file:".length).split("?")[0];
+
+  if (!filePath || filePath.startsWith("//")) {
+    throw new Error(`Invalid local database URL: ${databaseUrl}.`);
+  }
+
+  return resolve(PROJECT_ROOT, filePath);
+};
 
 const getDatabaseFolders = () => (
   readdirSync(DATABASE_DEFINITIONS_DIRECTORY, {
@@ -47,46 +79,105 @@ const getDatabaseFolders = () => (
     .sort()
 );
 
-const getDatabaseVersion = (database) => {
-  const metadataTable = database.prepare(`
+const getDatabaseVersion = async (client) => {
+  const metadataTable = await client.execute(`
     SELECT name
     FROM sqlite_schema
     WHERE type = 'table' AND name = 'database_metadata'
-  `).get();
+  `);
 
-  if (!metadataTable) {
-    database.exec("BEGIN");
-
-    try {
-      database.exec(`
-        CREATE TABLE database_metadata (
-          id INTEGER PRIMARY KEY CHECK (id = 1),
-          version INTEGER NOT NULL
-        );
-        INSERT INTO database_metadata (id, version) VALUES (1, 0);
-      `);
-      database.exec("COMMIT");
-    } catch (error) {
-      database.exec("ROLLBACK");
-      throw error;
-    }
+  if (metadataTable.rows.length === 0) {
+    return null;
   }
 
-  const metadata = database.prepare(`
+  const metadata = await client.execute(`
     SELECT version
     FROM database_metadata
     WHERE id = 1
-  `).get();
+  `);
+  const version = metadata.rows[0]?.version;
 
   if (
-    !metadata
-    || !Number.isInteger(metadata.version)
-    || metadata.version < 0
+    typeof version !== "number"
+    || !Number.isInteger(version)
+    || version < 0
   ) {
     throw new Error("Database metadata must contain one valid version row.");
   }
 
-  return metadata.version;
+  return version;
+};
+
+const getApplicationTables = async (client) => {
+  const result = await client.execute(`
+    SELECT name
+    FROM sqlite_schema
+    WHERE type = 'table'
+      AND name NOT LIKE 'sqlite_%'
+      AND name NOT LIKE 'libsql_%'
+  `);
+
+  return result.rows;
+};
+
+const initializeDatabase = async (
+  client,
+  databaseName,
+  databaseFolderPath,
+) => {
+  const tables = await getApplicationTables(client);
+
+  if (tables.length === 0) {
+    const createSql = readFileSync(
+      join(databaseFolderPath, "create.sql"),
+      "utf8",
+    );
+    const transaction = await client.transaction("write");
+
+    try {
+      await transaction.executeMultiple(createSql);
+      await transaction.commit();
+      console.log(`Created ${databaseName} database schema at version 0.`);
+    } catch (error) {
+      await transaction.rollback();
+      throw error;
+    }
+
+    const initializedVersion = await getDatabaseVersion(client);
+
+    if (initializedVersion !== 0) {
+      throw new Error(
+        `The create.sql for "${databaseName}" must initialize version 0.`,
+      );
+    }
+
+    return;
+  }
+
+  const currentVersion = await getDatabaseVersion(client);
+
+  if (currentVersion !== null) {
+    return;
+  }
+
+  const transaction = await client.transaction("write");
+
+  try {
+    await transaction.executeMultiple(`
+      CREATE TABLE database_metadata (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        version INTEGER NOT NULL
+      );
+      INSERT INTO database_metadata (id, version) VALUES (1, 0);
+    `);
+    await transaction.commit();
+    console.log(
+      `Initialized version metadata for existing ${databaseName} database.`,
+    );
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
 };
 
 const getMigrations = (databaseFolderPath) => {
@@ -109,7 +200,6 @@ const getMigrations = (databaseFolderPath) => {
     })
     .filter((migration) => migration !== null)
     .sort((left, right) => left.version - right.version);
-
   const migrationVersions = new Set();
 
   for (const migration of migrations) {
@@ -125,14 +215,13 @@ const getMigrations = (databaseFolderPath) => {
   return migrations;
 };
 
-const runMigration = (database, migration) => {
+const runMigration = async (client, migration) => {
   const migrationSql = readFileSync(migration.filePath, "utf8");
-
-  database.exec("BEGIN");
+  const transaction = await client.transaction("write");
 
   try {
-    database.exec(migrationSql);
-    const updatedVersion = getDatabaseVersion(database);
+    await transaction.executeMultiple(migrationSql);
+    const updatedVersion = await getDatabaseVersion(transaction);
 
     if (updatedVersion !== migration.version) {
       throw new Error(
@@ -140,49 +229,52 @@ const runMigration = (database, migration) => {
       );
     }
 
-    database.exec("COMMIT");
+    await transaction.commit();
     console.log(`  Applied migration ${migration.version}.`);
   } catch (error) {
-    database.exec("ROLLBACK");
+    await transaction.rollback();
     throw error;
   }
 };
 
-const setupDatabase = (databaseName) => {
+const setupDatabase = async (databaseName) => {
   const databaseFolderPath = join(
     DATABASE_DEFINITIONS_DIRECTORY,
     databaseName,
   );
-  const databasePath = join(
-    PROJECT_ROOT,
-    DATABASE_LOCATION,
-    `${databaseName}.sqlite`,
-  );
-  const createSqlPath = join(databaseFolderPath, "create.sql");
-  const isNewDatabase = !existsSync(databasePath);
+  const databaseEnvironment = getDatabaseEnvironment(databaseName);
+  const localDatabasePath = getLocalDatabasePath(databaseEnvironment.url);
 
-  mkdirSync(dirname(databasePath), {
-    recursive: true,
-  });
+  if (localDatabasePath) {
+    const relativeDatabasePath = relative(PROJECT_ROOT, localDatabasePath);
 
-  const database = new DatabaseSync(databasePath);
-  let databaseClosed = false;
-
-  try {
-    if (isNewDatabase) {
-      database.exec("BEGIN");
-
-      try {
-        database.exec(readFileSync(createSqlPath, "utf8"));
-        database.exec("COMMIT");
-        console.log(`Created ${databaseName} database.`);
-      } catch (error) {
-        database.exec("ROLLBACK");
-        throw error;
-      }
+    if (
+      relativeDatabasePath === ".."
+      || relativeDatabasePath.startsWith(`..${sep}`)
+    ) {
+      throw new Error(
+        `${databaseName} local database URL must resolve inside the project directory.`,
+      );
     }
 
-    let currentVersion = getDatabaseVersion(database);
+    mkdirSync(dirname(localDatabasePath), {
+      recursive: true,
+    });
+  }
+
+  const client = createClient(databaseEnvironment);
+
+  try {
+    await client.execute("SELECT 1");
+    await initializeDatabase(client, databaseName, databaseFolderPath);
+    let currentVersion = await getDatabaseVersion(client);
+
+    if (currentVersion === null) {
+      throw new Error(
+        `Database "${databaseName}" has no database_metadata table after initialization.`,
+      );
+    }
+
     const migrations = getMigrations(databaseFolderPath);
 
     for (const migration of migrations) {
@@ -196,71 +288,31 @@ const setupDatabase = (databaseName) => {
         );
       }
 
-      runMigration(database, migration);
+      await runMigration(client, migration);
       currentVersion = migration.version;
     }
 
     console.log(
       `${databaseName} database is at version ${currentVersion}.`,
     );
-  } catch (error) {
-    if (isNewDatabase) {
-      database.close();
-      databaseClosed = true;
-      rmSync(databasePath, {
-        force: true,
-      });
-    }
-
-    throw error;
   } finally {
-    if (!databaseClosed) {
-      database.close();
-    }
+    client.close();
   }
 };
 
-const main = () => {
-  if (DATABASE_TYPE !== "sqlite") {
-    throw new Error(
-      `Unsupported database type "${DATABASE_TYPE}". Only "sqlite" is currently supported.`,
-    );
-  }
-
-  if (
-    typeof DATABASE_LOCATION !== "string"
-    || DATABASE_LOCATION.trim().length === 0
-    || isAbsolute(DATABASE_LOCATION)
-  ) {
-    throw new Error("databaseLocation must be a non-empty project-relative path.");
-  }
-
-  const relativeDatabaseLocation = relative(
-    PROJECT_ROOT,
-    resolve(PROJECT_ROOT, DATABASE_LOCATION),
-  );
-
-  if (
-    relativeDatabaseLocation === ".."
-    || relativeDatabaseLocation.startsWith(`..${sep}`)
-  ) {
-    throw new Error("databaseLocation must remain inside the project directory.");
-  }
-
+const main = async () => {
   const databaseFolders = getDatabaseFolders();
 
   for (const databaseName of databaseFolders) {
     console.log(`Setting up ${databaseName} database...`);
-    setupDatabase(databaseName);
+    await setupDatabase(databaseName);
   }
 };
 
-try {
-  main();
-} catch (error) {
+main().catch((error) => {
   console.error(
     "Database setup failed:",
     error instanceof Error ? error.message : error,
   );
   process.exitCode = 1;
-}
+});

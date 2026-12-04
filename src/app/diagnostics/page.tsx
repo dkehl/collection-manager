@@ -10,7 +10,7 @@ import {
 
 const DatabaseDiagnosticsTable = async () => {
   await connection();
-  const databases = getDatabaseDiagnostics();
+  const databases = await getDatabaseDiagnostics();
 
   return (
     databases.length > 0 ? (

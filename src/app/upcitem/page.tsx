@@ -8,7 +8,7 @@ import {
 export const instant = false;
 
 const UPCItemsPage = async () => {
-  const items = listUPCItems();
+  const items = await listUPCItems();
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-8">

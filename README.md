@@ -18,7 +18,7 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
-Database schemas and access code live in `src/lib/databases/<database-name>/`. Create the initial schema in `create.sql`; add later changes as sequential `migrations/migration_<version>.sql` files that also update the database version metadata.
+Database schemas and access code live in `src/lib/databases/<database-name>/`. Database clients use `@libsql/client` and database-specific `<NAME>_DATABASE_URL` / `<NAME>_DATABASE_AUTH_TOKEN` variables, falling back to provider-standard `TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN`. Create the initial schema in `create.sql`; add later changes as sequential `migrations/migration_<version>.sql` files that also update the database version metadata.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 

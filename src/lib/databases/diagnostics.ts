@@ -3,12 +3,17 @@ import {
   readdirSync,
 } from "node:fs";
 import {
-  join,
-} from "node:path";
+  type Client,
+} from "@libsql/client";
 import {
-  DatabaseSync,
-} from "node:sqlite";
-import databaseConfig from "./config.json";
+  createDatabaseClient,
+  getDatabaseClientEnvironment,
+} from "./client";
+import {
+  isAbsolute,
+  join,
+  resolve,
+} from "node:path";
 
 type DatabaseDiagnostic = {
   databaseType: string;
@@ -16,18 +21,6 @@ type DatabaseDiagnostic = {
   version: number | null;
   recordCount: number | null;
   details: string[];
-};
-
-type DatabaseTable = {
-  name: string;
-};
-
-type DatabaseVersion = {
-  version: number;
-};
-
-type DatabaseCount = {
-  count: number;
 };
 
 const DATABASE_DEFINITIONS_DIRECTORY = join(
@@ -51,67 +44,123 @@ const getDatabaseNames = () => (
     .sort()
 );
 
-const getDatabaseRecordCount = (database: DatabaseSync) => {
-  const tables = database.prepare(`
+const getLocalDatabasePath = (databaseUrl: string) => {
+  if (!databaseUrl.startsWith("file:")) {
+    return null;
+  }
+
+  const filePath = databaseUrl.slice("file:".length).split("?")[0];
+
+  if (!filePath || filePath.startsWith("//")) {
+    return null;
+  }
+
+  return isAbsolute(filePath)
+    ? filePath
+    : resolve(/* turbopackIgnore: true */ process.cwd(), filePath);
+};
+
+const getDatabaseVersion = async (
+  client: Client,
+) => {
+  const result = await client.execute(`
+    SELECT version
+    FROM database_metadata
+    WHERE id = 1
+  `);
+  const value = result.rows[0]?.version;
+
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0) {
+    return value;
+  }
+
+  if (typeof value === "bigint" && value >= BigInt(0)) {
+    return Number(value);
+  }
+
+  return null;
+};
+
+const getDatabaseRecordCount = async (
+  client: Client,
+) => {
+  const tables = await client.execute(`
     SELECT name
     FROM sqlite_schema
     WHERE type = 'table'
       AND name != 'database_metadata'
       AND name NOT LIKE 'sqlite_%'
-  `).all() as DatabaseTable[];
+      AND name NOT LIKE 'libsql_%'
+  `);
 
-  return tables.reduce((total, table) => {
-    const quotedTableName = `"${table.name.replaceAll("\"", "\"\"")}"`;
-    const result = database.prepare(
+  let recordCount = 0;
+
+  for (const table of tables.rows) {
+    const tableName = table.name;
+
+    if (typeof tableName !== "string") {
+      continue;
+    }
+
+    const quotedTableName = `"${tableName.replaceAll("\"", "\"\"")}"`;
+    const result = await client.execute(
       `SELECT COUNT(*) AS count FROM ${quotedTableName}`,
-    ).get() as DatabaseCount;
+    );
+    const count = result.rows[0]?.count;
 
-    return total + result.count;
-  }, 0);
+    if (typeof count === "number") {
+      recordCount += count;
+    } else if (typeof count === "bigint") {
+      recordCount += Number(count);
+    }
+  }
+
+  return recordCount;
 };
 
-const getDatabaseDiagnostic = (
+const getDatabaseDiagnostic = async (
   databaseName: string,
-): DatabaseDiagnostic => {
-  if (databaseConfig.databaseType !== "sqlite") {
+): Promise<DatabaseDiagnostic> => {
+  const environment = getDatabaseClientEnvironment(databaseName);
+
+  if (!environment.url) {
     return {
       databaseType: databaseName,
       accessible: false,
       version: null,
       recordCount: null,
       details: [
-        `Unsupported database type: ${databaseConfig.databaseType}.`,
+        `${environment.urlVariableName} or TURSO_DATABASE_URL is not set.`,
       ],
     };
   }
 
-  const databasePath = join(
-    process.cwd(),
-    databaseConfig.databaseLocation,
-    `${databaseName}.sqlite`,
-  );
+  const localDatabasePath = getLocalDatabasePath(environment.url);
 
-  if (!existsSync(databasePath)) {
+  if (
+    localDatabasePath
+    && !existsSync(/* turbopackIgnore: true */ localDatabasePath)
+  ) {
     return {
       databaseType: databaseName,
       accessible: false,
       version: null,
       recordCount: null,
-      details: ["Database file is missing. Run npm run setup_database."],
+      details: ["Local database file is missing. Run npm run setup_database."],
     };
   }
 
-  let database: DatabaseSync;
+  let client: Client;
 
   try {
-    database = new DatabaseSync(databasePath);
+    client = createDatabaseClient(databaseName);
   } catch {
     return {
       databaseType: databaseName,
       accessible: false,
       version: null,
       recordCount: null,
-      details: ["Database could not be opened."],
+      details: ["Database client could not be created."],
     };
   }
 
@@ -121,19 +170,13 @@ const getDatabaseDiagnostic = (
   let recordCount: number | null = null;
 
   try {
-    database.prepare("SELECT 1").get();
+    await client.execute("SELECT 1");
     accessible = true;
 
     try {
-      const metadata = database.prepare(`
-        SELECT version
-        FROM database_metadata
-        WHERE id = 1
-      `).get() as DatabaseVersion | undefined;
+      version = await getDatabaseVersion(client);
 
-      if (metadata && Number.isInteger(metadata.version)) {
-        version = metadata.version;
-      } else {
+      if (version === null) {
         details.push("Database version metadata is missing or invalid.");
       }
     } catch {
@@ -141,14 +184,14 @@ const getDatabaseDiagnostic = (
     }
 
     try {
-      recordCount = getDatabaseRecordCount(database);
+      recordCount = await getDatabaseRecordCount(client);
     } catch {
       details.push("Database record count could not be read.");
     }
   } catch {
     details.push("Database connection check failed.");
   } finally {
-    database.close();
+    client.close();
   }
 
   return {
@@ -160,8 +203,8 @@ const getDatabaseDiagnostic = (
   };
 };
 
-const getDatabaseDiagnostics = () => (
-  getDatabaseNames().map(getDatabaseDiagnostic)
+const getDatabaseDiagnostics = async () => (
+  Promise.all(getDatabaseNames().map(getDatabaseDiagnostic))
 );
 
 export {

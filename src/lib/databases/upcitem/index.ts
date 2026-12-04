@@ -1,16 +1,12 @@
 import {
-  existsSync,
-} from "node:fs";
-import {
-  join,
-} from "node:path";
-import {
-  DatabaseSync,
-} from "node:sqlite";
+  type Row,
+} from "@libsql/client";
 import {
   z,
 } from "zod";
-import databaseConfig from "../config.json";
+import {
+  createDatabaseClient,
+} from "../client";
 
 export type UPCItemRecord = {
   id: number;
@@ -35,50 +31,49 @@ const UPCItemInputSchema = z.object({
   imageUrl: z.string(),
 });
 
-const DATABASE_PATH = join(
-  process.cwd(),
-  databaseConfig.databaseLocation,
-  "upcitem.sqlite",
-);
+const upcItemClient = createDatabaseClient("upcitem");
 
-if (databaseConfig.databaseType !== "sqlite") {
-  throw new Error(
-    `Unsupported database type "${databaseConfig.databaseType}" for UPC items.`,
-  );
-}
+const mapUPCItem = (row: Row): UPCItemRecord => ({
+  id: Number(row.id),
+  barcode: String(row.barcode ?? ""),
+  title: String(row.title ?? ""),
+  description: String(row.description ?? ""),
+  brand: String(row.brand ?? ""),
+  category: String(row.category ?? ""),
+  model: String(row.model ?? ""),
+  imageUrl: String(row.imageUrl ?? ""),
+});
 
-if (!existsSync(DATABASE_PATH)) {
-  throw new Error(
-    `UPC item database does not exist. Run "npm run setup_database" before starting the application.`,
-  );
-}
-
-const upcItemDatabase = new DatabaseSync(DATABASE_PATH);
-
-const insertUPCItem = (input: UPCItemInput) => {
+const insertUPCItem = async (input: UPCItemInput) => {
   const parsedInput = UPCItemInputSchema.parse(input);
-  const statement = upcItemDatabase.prepare(`
-    INSERT INTO upc_items (
-      barcode,
-      title,
-      description,
-      brand,
-      category,
-      model,
-      image_url
-    ) VALUES (?, ?, ?, ?, ?, ?, ?)
-  `);
 
   try {
-    const result = statement.run(
-      parsedInput.barcode,
-      parsedInput.title,
-      parsedInput.description,
-      parsedInput.brand,
-      parsedInput.category,
-      parsedInput.model,
-      parsedInput.imageUrl,
-    );
+    const result = await upcItemClient.execute({
+      sql: `
+        INSERT INTO upc_items (
+          barcode,
+          title,
+          description,
+          brand,
+          category,
+          model,
+          image_url
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      `,
+      args: [
+        parsedInput.barcode,
+        parsedInput.title,
+        parsedInput.description,
+        parsedInput.brand,
+        parsedInput.category,
+        parsedInput.model,
+        parsedInput.imageUrl,
+      ],
+    });
+
+    if (result.lastInsertRowid === undefined) {
+      throw new Error("The database did not return the inserted item ID.");
+    }
 
     return {
       ok: true as const,
@@ -104,8 +99,8 @@ const insertUPCItem = (input: UPCItemInput) => {
   }
 };
 
-const listUPCItems = (): UPCItemRecord[] => {
-  const statement = upcItemDatabase.prepare(`
+const listUPCItems = async (): Promise<UPCItemRecord[]> => {
+  const result = await upcItemClient.execute(`
     SELECT
       id,
       barcode,
@@ -119,26 +114,29 @@ const listUPCItems = (): UPCItemRecord[] => {
     ORDER BY id DESC
   `);
 
-  return statement.all() as UPCItemRecord[];
+  return result.rows.map(mapUPCItem);
 };
 
-const getUPCItem = (id: number): UPCItemRecord | null => {
-  const statement = upcItemDatabase.prepare(`
-    SELECT
-      id,
-      barcode,
-      title,
-      description,
-      brand,
-      category,
-      model,
-      image_url AS imageUrl
-    FROM upc_items
-    WHERE id = ?
-  `);
-  const item = statement.get(id);
+const getUPCItem = async (id: number): Promise<UPCItemRecord | null> => {
+  const result = await upcItemClient.execute({
+    sql: `
+      SELECT
+        id,
+        barcode,
+        title,
+        description,
+        brand,
+        category,
+        model,
+        image_url AS imageUrl
+      FROM upc_items
+      WHERE id = ?
+    `,
+    args: [id],
+  });
+  const item = result.rows[0];
 
-  return item ? item as UPCItemRecord : null;
+  return item ? mapUPCItem(item) : null;
 };
 
 export {

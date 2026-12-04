@@ -23,7 +23,7 @@ const UPCItemDetailPage = async ({
     notFound();
   }
 
-  const item = getUPCItem(id);
+  const item = await getUPCItem(id);
 
   if (!item) {
     notFound();
