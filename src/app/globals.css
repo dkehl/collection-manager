@@ -24,3 +24,26 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+.upc-item-add-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+@media (orientation: landscape) {
+  .upc-item-add-layout {
+    align-items: flex-start;
+    flex-direction: row;
+  }
+
+  .upc-item-add-scanner {
+    flex: 0 1 auto;
+    max-width: 50%;
+  }
+
+  .upc-item-add-lookups {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}

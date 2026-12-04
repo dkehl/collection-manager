@@ -236,7 +236,7 @@ const UPCItemLookup = ({
   }[lookupStatus];
 
   return (
-    <article className="space-y-4 rounded border border-zinc-300 p-4">
+    <article className="w-full space-y-4 rounded border border-zinc-300 p-4">
       <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
         <div className="min-w-0 space-y-4">
           <header className="flex flex-wrap items-center justify-between gap-4">

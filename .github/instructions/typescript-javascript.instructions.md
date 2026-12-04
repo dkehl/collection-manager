@@ -73,6 +73,7 @@ applyTo:
 ## React and JSX
 
 - Place reusable Next.js UI components in `src/lib/ui/` and name them after the component or UI concept.
+- In Next.js page components, make the top-level `<main>` fill its available horizontal space (`w-full`) and avoid `max-w-*` constraints on `<main>`; apply intentional width limits to inner components or sections instead.
 - Keep route-specific composition in `src/app/<route>/`; extract reusable controls and presentations into `src/lib/ui/`.
 - Define a named props type or interface for components with props.
 - Structure component props in this order: destructure props, apply named defaults, resolve state, execute effects, and render output.

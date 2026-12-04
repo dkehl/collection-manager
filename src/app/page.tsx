@@ -2,7 +2,7 @@ import Link from "next/link";
 
 const Home = () => {
   return (
-    <main className="mx-auto max-w-3xl px-4 py-8">
+    <main className="w-full px-4 py-8">
       <h1 className="text-2xl font-semibold">Collection Manager</h1>
       <nav className="mt-6 flex flex-wrap gap-3" aria-label="UPC item actions">
         <Link

@@ -19,7 +19,7 @@ const UPCItemAddForm = () => {
   const [manualBarcode, setManualBarcode] = useState("");
   const [manualBarcodeError, setManualBarcodeError] = useState("");
   const lookedUpBarcodes = useRef(new Set<string>());
-  const lookupContainer = useRef<HTMLElement | null>(null);
+  const lookupContainer = useRef<HTMLDivElement | null>(null);
   const pendingScroll = useRef(false);
 
   const initiateLookup = useCallback((value: string) => {
@@ -118,9 +118,17 @@ const UPCItemAddForm = () => {
   };
 
   return (
-    <div className="mt-6 space-y-6">
-      <section className="space-y-3">
-        <h2 className="text-lg font-medium">Capture barcode</h2>
+    <div className="upc-item-add-layout mt-6">
+      <section
+        aria-labelledby="scanner-section-heading"
+        className="upc-item-add-scanner min-w-0 space-y-3"
+      >
+        <h2
+          id="scanner-section-heading"
+          className="text-lg font-medium"
+        >
+          Capture barcode
+        </h2>
         <div
           id="barcode-reader"
           className="min-h-48 max-w-xl rounded border border-zinc-300"
@@ -171,22 +179,35 @@ const UPCItemAddForm = () => {
         </form>
       </section>
 
-      {lookups.length > 0 && (
-        <section
+      <section
+        aria-labelledby="lookup-section-heading"
+        className="upc-item-add-lookups min-w-0 w-full space-y-3"
+      >
+        <h2
+          id="lookup-section-heading"
+          className="text-lg font-medium"
+        >
+          Lookups
+        </h2>
+        <div
           ref={lookupContainer}
           aria-label="Barcode lookup cards"
-          className="max-h-[60vh] space-y-4 overflow-y-auto overscroll-contain rounded border border-zinc-200 p-3"
+          className="max-h-[60vh] min-h-40 w-full space-y-4 overflow-y-auto overscroll-contain rounded border border-zinc-200 p-3"
         >
-          {lookups.map((barcode) => (
-            <div key={barcode}>
+          {lookups.length > 0 ? lookups.map((barcode) => (
+            <div key={barcode} className="w-full">
               <UPCItemLookup
                 barcode={barcode}
                 onDelete={() => removeLookup(barcode)}
               />
             </div>
-          ))}
-        </section>
-      )}
+          )) : (
+            <p className="text-sm text-zinc-600">
+              Scanned or entered barcodes will appear here.
+            </p>
+          )}
+        </div>
+      </section>
     </div>
   );
 };
